@@ -37,6 +37,15 @@ export class OpenAIAdapter implements ILLMClient {
     });
   }
 
+  /**
+   * Build the model handle with reasoning/thinking explicitly disabled.
+   * Passing reasoningEffort: null under the OpenAI protocol prevents reasoning
+   * models from emitting <think> blocks by default.
+   */
+  private createModel() {
+    return this.createClient().chat(this.config.model);
+  }
+
   async translate(text: string, targetLanguage: string): Promise<string> {
     const userPrompt = this.config.userPromptTranslate
       .replace('{text}', text)
@@ -62,13 +71,13 @@ export class OpenAIAdapter implements ILLMClient {
     }
 
     try {
-      const client = this.createClient();
       const result = await generateText({
-        model: client.chat(this.config.model),
+        model: this.createModel(),
         messages: [
           { role: 'system', content: this.config.systemPrompt },
           { role: 'user', content: userPrompt },
         ],
+        providerOptions: { openai: { reasoningEffort: null } },
         onFinish: ({ text, usage, finishReason }) => {
           console.log('Tingly Polish: Translation finished', {
             textLength: text?.length ?? 0,
@@ -109,13 +118,13 @@ export class OpenAIAdapter implements ILLMClient {
     }
 
     try {
-      const client = this.createClient();
       const result = await generateText({
-        model: client.chat(this.config.model),
+        model: this.createModel(),
         messages: [
           { role: 'system', content: this.config.systemPrompt },
           { role: 'user', content: userPrompt },
         ],
+        providerOptions: { openai: { reasoningEffort: null } },
         onFinish: ({ text, usage, finishReason }) => {
           console.log('Tingly Polish: Polish finished', {
             textLength: text?.length ?? 0,
@@ -158,13 +167,13 @@ export class OpenAIAdapter implements ILLMClient {
     }
 
     try {
-      const client = this.createClient();
       const result = await streamText({
-        model: client.chat(this.config.model),
+        model: this.createModel(),
         messages: [
           { role: 'system', content: this.config.systemPrompt },
           { role: 'user', content: userPrompt },
         ],
+        providerOptions: { openai: { reasoningEffort: null } },
         onFinish: ({ text, usage, finishReason }) => {
           console.log('Tingly Polish: Translation stream finished', {
             textLength: text?.length ?? 0,
@@ -207,13 +216,13 @@ export class OpenAIAdapter implements ILLMClient {
     }
 
     try {
-      const client = this.createClient();
       const result = await streamText({
-        model: client.chat(this.config.model),
+        model: this.createModel(),
         messages: [
           { role: 'system', content: this.config.systemPrompt },
           { role: 'user', content: userPrompt },
         ],
+        providerOptions: { openai: { reasoningEffort: null } },
         onFinish: ({ text, usage, finishReason }) => {
           console.log('Tingly Polish: Polish stream finished', {
             textLength: text?.length ?? 0,
