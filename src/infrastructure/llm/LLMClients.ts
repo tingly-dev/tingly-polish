@@ -39,7 +39,7 @@ export class OpenAIAdapter implements ILLMClient {
 
   /**
    * Build the model handle with reasoning/thinking explicitly disabled.
-   * Passing reasoningEffort: null under the OpenAI protocol prevents reasoning
+   * Passing reasoningEffort: 'none' under the OpenAI protocol prevents reasoning
    * models from emitting <think> blocks by default.
    */
   private createModel() {
@@ -77,7 +77,7 @@ export class OpenAIAdapter implements ILLMClient {
           { role: 'system', content: this.config.systemPrompt },
           { role: 'user', content: userPrompt },
         ],
-        providerOptions: { openai: { reasoningEffort: null } },
+        providerOptions: { openai: { reasoningEffort: 'none' } },
         onFinish: ({ text, usage, finishReason }) => {
           console.log('Tingly Polish: Translation finished', {
             textLength: text?.length ?? 0,
@@ -124,7 +124,7 @@ export class OpenAIAdapter implements ILLMClient {
           { role: 'system', content: this.config.systemPrompt },
           { role: 'user', content: userPrompt },
         ],
-        providerOptions: { openai: { reasoningEffort: null } },
+        providerOptions: { openai: { reasoningEffort: 'none' } },
         onFinish: ({ text, usage, finishReason }) => {
           console.log('Tingly Polish: Polish finished', {
             textLength: text?.length ?? 0,
@@ -173,7 +173,7 @@ export class OpenAIAdapter implements ILLMClient {
           { role: 'system', content: this.config.systemPrompt },
           { role: 'user', content: userPrompt },
         ],
-        providerOptions: { openai: { reasoningEffort: null } },
+        providerOptions: { openai: { reasoningEffort: 'none' } },
         onFinish: ({ text, usage, finishReason }) => {
           console.log('Tingly Polish: Translation stream finished', {
             textLength: text?.length ?? 0,
@@ -222,7 +222,7 @@ export class OpenAIAdapter implements ILLMClient {
           { role: 'system', content: this.config.systemPrompt },
           { role: 'user', content: userPrompt },
         ],
-        providerOptions: { openai: { reasoningEffort: null } },
+        providerOptions: { openai: { reasoningEffort: 'none' } },
         onFinish: ({ text, usage, finishReason }) => {
           console.log('Tingly Polish: Polish stream finished', {
             textLength: text?.length ?? 0,
