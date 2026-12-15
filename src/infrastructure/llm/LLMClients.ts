@@ -253,22 +253,10 @@ export class OpenAIAdapter implements ILLMClient {
  * Returns simulated responses without making API calls
  */
 export class MockLLMClient implements ILLMClient {
-  private config: Config;
+  // Config is accepted for interface parity with OpenAIAdapter; mock output doesn't depend on it
+  constructor(_config?: Config) {}
 
-  constructor(config: Config = {
-    ...DEFAULT_CONFIG,
-    apiKey: 'mock-key',
-    baseUrl: 'https://mock.example.com',
-    model: 'mock-model',
-    useMock: true,
-    siteMappings: [],
-  }) {
-    this.config = config;
-  }
-
-  updateConfig(config: Config): void {
-    this.config = config;
-  }
+  updateConfig(_config: Config): void {}
 
   isAvailable(): boolean {
     return true; // Mock is always available

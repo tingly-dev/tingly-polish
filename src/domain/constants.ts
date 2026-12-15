@@ -33,4 +33,4 @@ export const LANGUAGE_SHORT_NAMES: Record<string, string> = {
 };
 
 // Available languages list
-export const AVAILABLE_LANGUAGES = Object.keys(LANGUAGE_NATIVE_NAMES) as const;
+export const AVAILABLE_LANGUAGES = Object.keys(LANGUAGE_NATIVE_NAMES);

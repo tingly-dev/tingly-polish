@@ -1,4 +1,3 @@
-import * as React from 'react';
 import { Box, Typography, TextField, InputAdornment } from '@mui/material';
 import { Keyboard as KeyboardIcon } from '@mui/icons-material';
 

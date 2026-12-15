@@ -45,12 +45,12 @@ export class ChromeMessageBus implements IMessageBus {
       this.handlers.set(type, new Set());
     }
 
-    this.handlers.get(type)!.add(handler);
+    this.handlers.get(type)!.add(handler as MessageHandler);
 
     return () => {
       const handlers = this.handlers.get(type);
       if (handlers) {
-        handlers.delete(handler);
+        handlers.delete(handler as MessageHandler);
       }
     };
   }
@@ -71,7 +71,7 @@ export class ChromeMessageBus implements IMessageBus {
    * Setup Chrome runtime message listener
    */
   private setupMessageListener(): void {
-    chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       const { type, payload } = message;
 
       const handlers = this.handlers.get(type as MessageType);

@@ -1,11 +1,11 @@
 // Cyber-terminal theme (preserved for future use)
 // To use: Import and createTheme from this file instead of default theme
 
-import { Theme } from '@mui/material/styles';
+import type { ThemeOptions } from '@mui/material/styles';
 
 export const cyberFontUrl = 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Orbitron:wght@500;700;900&display=swap';
 
-export const cyberTheme: Theme = {
+export const cyberTheme: ThemeOptions = {
   palette: {
     mode: 'dark',
     primary: {
