@@ -327,7 +327,52 @@ export const DEFAULT_TARGET_LANGUAGES = [
 ] as const;
 
 /**
+ * Convert a wildcard pattern to an anchored regex source, escaping all other regex characters
+ */
+function wildcardToRegexSource(pattern: string): string {
+  return pattern
+    .split('*')
+    .map(part => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
+    .join('.*');
+}
+
+/**
+ * Split a URL pattern into host and path parts (scheme is ignored)
+ */
+function splitUrlPattern(pattern: string): { hostPattern: string; pathPattern: string | null } {
+  const withoutScheme = pattern.trim().replace(/^[a-z][a-z0-9+.-]*:\/\//i, '');
+  const slashIndex = withoutScheme.indexOf('/');
+  if (slashIndex === -1) {
+    return { hostPattern: withoutScheme, pathPattern: null };
+  }
+  return {
+    hostPattern: withoutScheme.slice(0, slashIndex),
+    pathPattern: withoutScheme.slice(slashIndex),
+  };
+}
+
+/**
+ * Check whether a site-mapping URL pattern is well-formed
+ * @returns an error message, or null when valid
+ */
+export function validateUrlPattern(pattern: string): string | null {
+  const trimmed = pattern.trim();
+  if (!trimmed) return 'URL pattern is required';
+  if (/\s/.test(trimmed)) return 'URL pattern must not contain spaces';
+  const { hostPattern } = splitUrlPattern(trimmed);
+  if (!hostPattern) return 'URL pattern must include a domain, e.g. *.example.com';
+  if (!/^[a-z0-9.*:-]+$/i.test(hostPattern)) {
+    return 'Domain may only contain letters, digits, ".", "-", ":" (port) and "*"';
+  }
+  return null;
+}
+
+/**
  * Check if a URL matches a pattern (supports wildcards)
+ * - Scheme is optional and ignored: https://github.com/* == github.com/*
+ * - "*.example.com" matches subdomains and example.com itself
+ * - A port in the pattern (localhost:3000) is matched against the URL's port
+ * - A path part (github.com/org/*) is matched against the URL pathname
  * @param url - The URL to check
  * @param pattern - The pattern to match against (e.g., *.basecamp.com, github.com/*)
  * @returns true if the URL matches the pattern
@@ -335,31 +380,24 @@ export const DEFAULT_TARGET_LANGUAGES = [
 export function matchesUrlPattern(url: string, pattern: string): boolean {
   try {
     const urlObj = new URL(url);
-    const hostname = urlObj.hostname;
-    const pathname = urlObj.pathname;
-
-    // Convert pattern to regex
-    const regexPattern = pattern
-      .replace(/\./g, '\\.')  // Escape dots
-      .replace(/\*/g, '.*');   // Convert wildcards to .*
-
-    // If pattern contains a slash, include pathname matching
-    if (pattern.includes('/')) {
-      const [patternDomain, ...patternPathParts] = pattern.split('/');
-      const patternPath = patternPathParts.join('/');
-
-      const domainRegex = new RegExp(`^${patternDomain.replace(/\./g, '\\.').replace(/\*/g, '.*')}$`);
-      if (!domainRegex.test(hostname)) {
-        return false;
-      }
-
-      const pathRegex = new RegExp(`^${patternPath.replace(/\*/g, '.*')}$`);
-      return pathRegex.test(pathname);
+    const { hostPattern, pathPattern } = splitUrlPattern(pattern);
+    if (!hostPattern) {
+      return false;
     }
 
-    // Domain-only matching
-    const regex = new RegExp(`^${regexPattern}$`);
-    return regex.test(hostname);
+    // Compare with port only when the pattern specifies one
+    const host = hostPattern.includes(':') ? urlObj.host : urlObj.hostname;
+    const hostRegex = hostPattern.startsWith('*.')
+      ? new RegExp(`^(?:.*\\.)?${wildcardToRegexSource(hostPattern.slice(2))}$`, 'i')
+      : new RegExp(`^${wildcardToRegexSource(hostPattern)}$`, 'i');
+    if (!hostRegex.test(host)) {
+      return false;
+    }
+
+    if (pathPattern === null || pathPattern === '/' || pathPattern === '/*') {
+      return true;
+    }
+    return new RegExp(`^${wildcardToRegexSource(pathPattern)}$`).test(urlObj.pathname);
   } catch {
     return false;
   }

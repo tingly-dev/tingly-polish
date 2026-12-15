@@ -29,7 +29,22 @@ import {
 import type { SiteMapping } from '../../domain/types';
 import { getConfig, updateConfig } from '../lib/api';
 import { useSettingsContext } from '../contexts/SettingsContext';
-import { DEFAULT_SITE_MAPPINGS } from '../../domain/types';
+import { DEFAULT_SITE_MAPPINGS, validateUrlPattern } from '../../domain/types';
+
+/**
+ * Return the first selector that is not valid CSS, or null when all are valid
+ */
+function findInvalidSelector(selectors: string[]): string | null {
+  const fragment = document.createDocumentFragment();
+  for (const selector of selectors) {
+    try {
+      fragment.querySelector(selector);
+    } catch {
+      return selector;
+    }
+  }
+  return null;
+}
 
 interface SiteMappingFormData {
   id: string;
@@ -54,6 +69,7 @@ export function SiteMappingsSection() {
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editingMapping, setEditingMapping] = React.useState<SiteMappingFormData | null>(null);
   const [error, setError] = React.useState<string>('');
+  const [pageError, setPageError] = React.useState<string>('');
   const [isSaving, setIsSaving] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
 
@@ -68,9 +84,8 @@ export function SiteMappingsSection() {
       const siteMappings = data.siteMappings || [];
       setConfig(siteMappings);
       setMappings(siteMappings);
-    } catch (err) {
-      setError('Failed to load configuration');
-      setTimeout(() => setError(''), 3000);
+    } catch {
+      setPageError('Failed to load site mappings');
     } finally {
       setLoading(false);
     }
@@ -90,13 +105,14 @@ export function SiteMappingsSection() {
   const handleSave = React.useCallback(async () => {
     if (!hasChanges) return;
     setIsSaving(true);
+    setPageError('');
     try {
-      const currentConfig = await getConfig();
-      await updateConfig({ ...currentConfig, siteMappings: mappings });
+      await updateConfig({ siteMappings: mappings });
       setConfig(mappings);
     } catch (err) {
-      setError('Failed to save site mappings');
-      setTimeout(() => setError(''), 3000);
+      setPageError('Failed to save site mappings');
+      // Rethrow so "Save and Switch" doesn't navigate away and drop the edits
+      throw err;
     } finally {
       setIsSaving(false);
     }
@@ -132,7 +148,7 @@ export function SiteMappingsSection() {
       id: mapping.id,
       name: mapping.name,
       urlPattern: mapping.urlPattern,
-      inputSelectors: mapping.inputSelectors.join(', '),
+      inputSelectors: mapping.inputSelectors.join('\n'),
       enabled: mapping.enabled,
     });
     setDialogOpen(true);
@@ -151,8 +167,9 @@ export function SiteMappingsSection() {
       setError('Name is required');
       return;
     }
-    if (!editingMapping.urlPattern.trim()) {
-      setError('URL pattern is required');
+    const urlPatternError = validateUrlPattern(editingMapping.urlPattern);
+    if (urlPatternError) {
+      setError(urlPatternError);
       return;
     }
     if (!editingMapping.inputSelectors.trim()) {
@@ -160,13 +177,20 @@ export function SiteMappingsSection() {
       return;
     }
 
+    // One selector per line: commas are valid inside selectors such as :is(a, b)
     const selectors = editingMapping.inputSelectors
-      .split(',')
+      .split('\n')
       .map(s => s.trim())
       .filter(s => s);
 
     if (selectors.length === 0) {
       setError('At least one input selector is required');
+      return;
+    }
+
+    const invalidSelector = findInvalidSelector(selectors);
+    if (invalidSelector) {
+      setError(`Invalid CSS selector: ${invalidSelector}`);
       return;
     }
 
@@ -261,13 +285,19 @@ export function SiteMappingsSection() {
           <Button
             variant="contained"
             startIcon={isSaving ? <CircularProgress size={16} /> : <SaveIcon />}
-            onClick={handleSave}
+            onClick={() => handleSave().catch(() => {})}
             disabled={!hasChanges || isSaving}
           >
             {isSaving ? 'Saving...' : 'Save'}
           </Button>
         </Box>
       </Box>
+
+      {pageError && (
+        <Alert severity="error" sx={{ mb: 3 }} onClose={() => setPageError('')}>
+          {pageError}
+        </Alert>
+      )}
 
       {/* Info Alert */}
       <Alert severity="info" sx={{ mb: 3 }}>
@@ -413,7 +443,7 @@ export function SiteMappingsSection() {
                 setEditingMapping(prev => prev ? { ...prev, urlPattern: e.target.value } : null)
               }
               placeholder="e.g., *.basecamp.com or github.com/*"
-              helperText="Use * as a wildcard. Example: *.example.com matches all subdomains."
+              helperText="Use * as a wildcard. *.example.com matches example.com and all subdomains; add a path (github.com/org/*) or port (localhost:3000) to narrow it."
             />
 
             <TextField
@@ -426,8 +456,8 @@ export function SiteMappingsSection() {
               onChange={(e) =>
                 setEditingMapping(prev => prev ? { ...prev, inputSelectors: e.target.value } : null)
               }
-              placeholder="e.g., trix-editor, [contenteditable], textarea.my-class"
-              helperText="Comma-separated CSS selectors for input elements."
+              placeholder={'trix-editor\n[contenteditable="true"]\ntextarea.my-class'}
+              helperText="One CSS selector per line."
             />
 
             <FormControlLabel
