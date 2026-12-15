@@ -96,7 +96,7 @@ Detect language in text and Keep original language even mixture.`,
   triggerPolish: '',          // Disabled by default (use the selection toolbar / popup)
   targetLanguageT1: 'English',
   targetLanguageT2: 'Chinese',
-  useMock: true,
+  useMock: false,  // Real provider by default; mock must be opted into explicitly
   siteMappings: [...DEFAULT_SITE_MAPPINGS],
 };
 
