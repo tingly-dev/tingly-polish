@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { TextProcessor } from '../../src/domain/services/TextProcessor';
+import { TextProcessor } from '../../../src/domain/services/TextProcessor';
 
 describe('TextProcessor', () => {
   let processor: TextProcessor;

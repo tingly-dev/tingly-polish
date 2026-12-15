@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { TriggerDetector } from '../../src/domain/services/TriggerDetector';
+import { TriggerDetector } from '../../../src/domain/services/TriggerDetector';
 
 describe('TriggerDetector', () => {
   let detector: TriggerDetector;

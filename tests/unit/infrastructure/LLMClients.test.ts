@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { MockLLMClient } from '../../src/infrastructure/llm/LLMClients';
-import { DEFAULT_CONFIG } from '../../src/domain/types';
+import { MockLLMClient } from '../../../src/infrastructure/llm/LLMClients';
+import { DEFAULT_CONFIG } from '../../../src/domain/types';
 
 describe('MockLLMClient', () => {
   let client: MockLLMClient;

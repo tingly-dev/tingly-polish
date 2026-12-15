@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { PromptBuilder } from '../../src/domain/services/PromptBuilder';
-import { DEFAULT_CONFIG } from '../../src/domain/types';
+import { PromptBuilder } from '../../../src/domain/services/PromptBuilder';
+import { DEFAULT_CONFIG } from '../../../src/domain/types';
 
 describe('PromptBuilder', () => {
   let builder: PromptBuilder;
