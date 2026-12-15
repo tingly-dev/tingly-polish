@@ -82,11 +82,23 @@ function SettingsAppContent() {
   const [activeSection, setActiveSection] = React.useState<Section>('api');
   const [pendingSection, setPendingSection] = React.useState<Section | null>(null);
   const [mounted, setMounted] = React.useState(false);
-  const { getSectionState } = useSettingsContext();
+  const { getSectionState, isSectionPending } = useSettingsContext();
 
   React.useEffect(() => {
     setMounted(true);
   }, []);
+
+  // Warn before closing/reloading the tab with unsaved changes
+  React.useEffect(() => {
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (getSectionState(activeSection)?.hasPendingChanges) {
+        event.preventDefault();
+        event.returnValue = '';
+      }
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [activeSection, getSectionState]);
 
   const handleSectionChange = (newSection: Section) => {
     if (newSection === activeSection) return;
@@ -150,14 +162,13 @@ function SettingsAppContent() {
         sidebar={
           <>
             {sections.map((section) => {
-              const state = getSectionState(section.id);
               return (
                 <NavItem
                   key={section.id}
                   icon={section.icon}
                   label={section.label}
                   active={activeSection === section.id}
-                  hasPendingChanges={state?.hasPendingChanges}
+                  hasPendingChanges={isSectionPending(section.id)}
                   onClick={() => handleSectionChange(section.id)}
                 />
               );
