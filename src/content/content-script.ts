@@ -1,28 +1,36 @@
 import { triggerDetector } from '../domain/services/TriggerDetector.js';
-import type { InputElementInfo } from '../domain/types.js';
+import type { InputElementInfo, SiteMapping } from '../domain/types.js';
+import { matchesUrlPattern, STORAGE_KEYS } from '../domain/types.js';
 import { TextSelectionHandler } from './TextSelectionHandler.js';
 
+type TriggerConfig = {
+  triggerTranslateT1: string;
+  triggerTranslateT2: string;
+  triggerPolish: string;
+  targetLanguageT1: string;
+  targetLanguageT2: string;
+  siteMappings: SiteMapping[];
+};
+
 /**
- * Handles input element monitoring and text replacement
- * Only supports standard input and textarea elements
+ * Handles input element monitoring and text replacement.
+ * Standard inputs/textareas are monitored everywhere; elements matched by
+ * enabled site mappings for the current URL (e.g. contenteditable editors)
+ * are monitored in addition.
  */
 export class InputHandler {
   private monitoredElements: WeakSet<Element> = new WeakSet();
-  private config: {
-    triggerTranslateT1: string;
-    triggerTranslateT2: string;
-    triggerPolish: string;
-    targetLanguageT1: string;
-    targetLanguageT2: string;
-  } = {
+  private config: TriggerConfig = {
     triggerTranslateT1: '   ',
     triggerTranslateT2: '',
     triggerPolish: '',
     targetLanguageT1: 'English',
     targetLanguageT2: 'Chinese',
+    siteMappings: [],
   };
+  private selectors: string[] = [...InputHandler.SELECTORS];
 
-  /** Standard input selectors only */
+  /** Standard input selectors, monitored on every site */
   private static readonly SELECTORS = [
     'input[type="text"]',
     'input[type="search"]',
@@ -31,9 +39,9 @@ export class InputHandler {
   ];
 
   constructor() {
-    this.loadConfig();
     this.observePage();
     this.setupConfigListener();
+    this.loadConfig();
   }
 
   private async loadConfig(): Promise<void> {
@@ -44,47 +52,72 @@ export class InputHandler {
       });
 
       if (response?.data) {
-        this.config = {
-          triggerTranslateT1: response.data.triggerTranslateT1,
-          triggerTranslateT2: response.data.triggerTranslateT2,
-          triggerPolish: response.data.triggerPolish,
-          targetLanguageT1: response.data.targetLanguageT1,
-          targetLanguageT2: response.data.targetLanguageT2,
-        };
+        this.applyConfig(response.data);
       }
     } catch {
       // Use defaults if config not available
     }
   }
 
+  private applyConfig(config: Partial<TriggerConfig>): void {
+    this.config = {
+      triggerTranslateT1: config.triggerTranslateT1 ?? '',
+      triggerTranslateT2: config.triggerTranslateT2 ?? '',
+      triggerPolish: config.triggerPolish ?? '',
+      targetLanguageT1: config.targetLanguageT1 || 'English',
+      targetLanguageT2: config.targetLanguageT2 || 'Chinese',
+      siteMappings: Array.isArray(config.siteMappings) ? config.siteMappings : [],
+    };
+    this.rescan();
+  }
+
   private setupConfigListener(): void {
     chrome.storage.onChanged.addListener((changes, areaName) => {
-      if (areaName === 'local' && changes['tingly-polish-config']) {
-        const newConfig = changes['tingly-polish-config'].newValue;
+      if (areaName === 'local' && changes[STORAGE_KEYS.CONFIG]) {
+        const newConfig = changes[STORAGE_KEYS.CONFIG].newValue;
         if (newConfig) {
-          this.config = {
-            triggerTranslateT1: newConfig.triggerTranslateT1,
-            triggerTranslateT2: newConfig.triggerTranslateT2,
-            triggerPolish: newConfig.triggerPolish,
-            targetLanguageT1: newConfig.targetLanguageT1,
-            targetLanguageT2: newConfig.targetLanguageT2,
-          };
+          this.applyConfig(newConfig);
         }
       }
     });
   }
 
   /**
+   * Recompute selectors for the current URL and monitor matching elements.
+   * Call after config changes or SPA navigation.
+   */
+  rescan(): void {
+    const mapped = this.config.siteMappings
+      .filter(m => m.enabled && matchesUrlPattern(window.location.href, m.urlPattern))
+      .flatMap(m => m.inputSelectors);
+    // Drop invalid selectors individually so one bad entry can't disable the rest
+    this.selectors = Array.from(new Set([...InputHandler.SELECTORS, ...mapped])).filter(selector => {
+      try {
+        document.createDocumentFragment().querySelector(selector);
+        return true;
+      } catch {
+        console.warn('Tingly Polish: Ignoring invalid selector', selector);
+        return false;
+      }
+    });
+    this.monitorWithin(document);
+  }
+
+  /**
    * Observe page for new input elements
    */
   private observePage(): void {
-    this.monitorExistingElements();
+    this.monitorWithin(document);
 
     const observer = new MutationObserver(mutations => {
       for (const mutation of mutations) {
         for (const node of mutation.addedNodes) {
           if (node instanceof HTMLElement) {
-            this.monitorElement(node);
+            if (node.matches(this.selectors.join(', '))) {
+              this.monitorElement(node);
+            }
+            // Inputs are often added inside a wrapper (modals, comment boxes)
+            this.monitorWithin(node);
           }
         }
       }
@@ -97,30 +130,24 @@ export class InputHandler {
   }
 
   /**
-   * Monitor all existing input elements on the page
+   * Monitor all matching input elements inside a root
    */
-  private monitorExistingElements(): void {
-    const inputs = document.querySelectorAll(InputHandler.SELECTORS.join(', '));
-    inputs.forEach(element => this.monitorElement(element));
+  private monitorWithin(root: ParentNode): void {
+    root.querySelectorAll(this.selectors.join(', ')).forEach(element => this.monitorElement(element));
   }
 
   /**
    * Monitor a single element for input
    */
   private monitorElement(element: Element): void {
-    if (this.monitoredElements.has(element)) {
-      return;
-    }
-
-    // Only handle standard inputs
-    if (!(element instanceof HTMLInputElement) && !(element instanceof HTMLTextAreaElement)) {
+    if (this.monitoredElements.has(element) || !(element instanceof HTMLElement)) {
       return;
     }
 
     this.monitoredElements.add(element);
 
     element.addEventListener('input', (e) => {
-      this.handleInput(e as InputEvent);
+      this.handleInput(e as InputEvent, element);
     });
 
     element.addEventListener('paste', () => {
@@ -136,18 +163,28 @@ export class InputHandler {
   /**
    * Handle input event
    */
-  private handleInput(event: InputEvent): void {
+  private handleInput(event: InputEvent, monitored: HTMLElement): void {
     const target = event.target;
     if (!(target instanceof HTMLElement)) {
       return;
     }
 
-    const info = this.getElementInfo(target);
+    // For a mapped wrapper, use the editable element the user is typing in
+    const editable = this.isEditable(monitored) ? monitored : target;
+    const info = this.getElementInfo(editable);
     if (!info) {
       return;
     }
 
     this.checkForTrigger(info);
+  }
+
+  private isEditable(element: HTMLElement): boolean {
+    return (
+      element instanceof HTMLInputElement ||
+      element instanceof HTMLTextAreaElement ||
+      element.isContentEditable
+    );
   }
 
   /**
@@ -241,7 +278,7 @@ export class InputHandler {
   }
 
   /**
-   * Replace text in element (standard inputs only)
+   * Replace text in element
    */
   private replaceText(element: HTMLElement, text: string): void {
     if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
@@ -249,11 +286,27 @@ export class InputHandler {
       element.value = text;
       element.selectionStart = element.selectionEnd = start;
       element.dispatchEvent(new Event('input', { bubbles: true }));
+      return;
+    }
+
+    if (element.isContentEditable) {
+      // Select all content and insert through the editing pipeline so rich
+      // editors (Trix, Gmail, ...) update their internal model and undo stack
+      element.focus();
+      const selection = window.getSelection();
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+      if (!document.execCommand('insertText', false, text)) {
+        element.textContent = text;
+        element.dispatchEvent(new Event('input', { bubbles: true }));
+      }
     }
   }
 
   /**
-   * Get element info for standard inputs
+   * Get element info for inputs, textareas and contenteditable elements
    */
   private getElementInfo(element: Element): InputElementInfo | null {
     if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
@@ -263,6 +316,15 @@ export class InputHandler {
         value: element.value,
         selectionStart: element.selectionStart ?? undefined,
         selectionEnd: element.selectionEnd ?? undefined,
+      };
+    }
+    if (element instanceof HTMLElement && element.isContentEditable) {
+      return {
+        element,
+        type: 'contenteditable',
+        // Browsers insert &nbsp; for consecutive spaces and may add a trailing
+        // newline; normalize so space-based triggers can be detected
+        value: element.innerText.replace(/\u00A0/g, ' ').replace(/\n+$/, ''),
       };
     }
     return null;
@@ -349,6 +411,8 @@ export class InputHandler {
 }
 
 // Initialize when DOM is ready
+let inputHandler: InputHandler | null = null;
+
 function initializeHandlers() {
   // Clean up existing instances
   TextSelectionHandler.destroy();
@@ -356,8 +420,13 @@ function initializeHandlers() {
   // Initialize selection handler first
   TextSelectionHandler.getInstance();
 
-  // Create input handler (registers its own listeners)
-  new InputHandler();
+  // The input handler is created once (it registers page-wide observers and
+  // listeners); on SPA navigation only re-evaluate URL-specific selectors
+  if (inputHandler) {
+    inputHandler.rescan();
+  } else {
+    inputHandler = new InputHandler();
+  }
 }
 
 if (document.readyState === 'loading') {
