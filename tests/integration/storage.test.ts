@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { TextProcessor } from '../../../src/domain/services/TextProcessor';
-import type { HistoryEntry } from '../../../src/domain/types';
+import { TextProcessor } from '../../src/domain/services/TextProcessor';
+import type { HistoryEntry } from '../../src/domain/types';
 
 // Mock chrome API
 const mockChromeStorage = {

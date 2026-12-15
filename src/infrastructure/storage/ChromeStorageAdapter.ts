@@ -11,6 +11,35 @@ import {
 } from '../../domain/types.js';
 
 /**
+ * Migrate a stored config (possibly legacy / partial) into a complete Config.
+ * Fields are only filled in when *missing*: an empty string is a deliberate
+ * user choice (e.g. "" disables a trigger) and an empty siteMappings array
+ * means the user removed all mappings, so neither may be reset to defaults.
+ */
+export function normalizeStoredConfig(stored: Partial<Config>): Config {
+  const migrated: Partial<Config> = { ...stored };
+
+  // Migrate T1 from legacy single-translation fields
+  if (migrated.targetLanguageT1 === undefined && migrated.targetLanguage) {
+    migrated.targetLanguageT1 = migrated.targetLanguage;
+  }
+  if (migrated.triggerTranslateT1 === undefined && migrated.triggerTranslate !== undefined) {
+    migrated.triggerTranslateT1 = migrated.triggerTranslate;
+  }
+
+  return {
+    ...DEFAULT_CONFIG,
+    ...migrated,
+    // A language must always be set; fall back when missing or blank
+    targetLanguageT1: migrated.targetLanguageT1 || DEFAULT_CONFIG.targetLanguageT1,
+    targetLanguageT2: migrated.targetLanguageT2 || DEFAULT_CONFIG.targetLanguageT2,
+    siteMappings: Array.isArray(migrated.siteMappings)
+      ? migrated.siteMappings
+      : [...DEFAULT_CONFIG.siteMappings],
+  };
+}
+
+/**
  * Chrome Storage Adapter - Config Repository
  */
 export class ChromeConfigRepository implements IConfigRepository {
@@ -26,19 +55,11 @@ export class ChromeConfigRepository implements IConfigRepository {
     const stored = result[STORAGE_KEYS.CONFIG];
 
     if (stored) {
-      // Migrate legacy config to new T1/T2 format
-      const migrated = this.migrateConfig(stored);
-      // Merge with defaults to handle new fields
-      // For siteMappings, use stored value if it exists and is not empty, otherwise use defaults
-      this.cachedConfig = {
-        ...DEFAULT_CONFIG,
-        ...migrated,
-        siteMappings: migrated.siteMappings && migrated.siteMappings.length > 0
-          ? migrated.siteMappings
-          : DEFAULT_CONFIG.siteMappings,
-      };
-      // Save migrated config if changes were made
-      if (stored !== migrated) {
+      // Migrate legacy fields and merge with defaults to handle new fields
+      const migrated = normalizeStoredConfig(stored);
+      this.cachedConfig = migrated;
+      // Only write back when migration actually changed something
+      if (JSON.stringify(stored) !== JSON.stringify(migrated)) {
         await this.saveConfig(this.cachedConfig);
       }
     } else {
@@ -47,31 +68,6 @@ export class ChromeConfigRepository implements IConfigRepository {
     }
 
     return this.cachedConfig;
-  }
-
-  /**
-   * Migrate legacy config to new T1/T2 format
-   */
-  private migrateConfig(config: Partial<Config>): Partial<Config> {
-    const migrated = { ...config };
-
-    // Migrate T1 from legacy fields
-    if (!migrated.targetLanguageT1 && migrated.targetLanguage) {
-      migrated.targetLanguageT1 = migrated.targetLanguage;
-    }
-    if (!migrated.triggerTranslateT1 && migrated.triggerTranslate) {
-      migrated.triggerTranslateT1 = migrated.triggerTranslate;
-    }
-
-    // Set T2 defaults if not present
-    if (!migrated.targetLanguageT2) {
-      migrated.targetLanguageT2 = 'Chinese';
-    }
-    if (!migrated.triggerTranslateT2) {
-      migrated.triggerTranslateT2 = '   ';
-    }
-
-    return migrated;
   }
 
   async updateConfig(partial: Partial<Config>): Promise<Config> {
@@ -102,7 +98,7 @@ export class ChromeConfigRepository implements IConfigRepository {
       areaName: string
     ) => {
       if (areaName === 'local' && changes[STORAGE_KEYS.CONFIG]) {
-        const newConfig = changes[STORAGE_KEYS.CONFIG].newValue as Config;
+        const newConfig = normalizeStoredConfig(changes[STORAGE_KEYS.CONFIG].newValue ?? {});
         this.cachedConfig = newConfig;
         this.notifySubscribers(newConfig);
       }
