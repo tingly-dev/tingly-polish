@@ -10,6 +10,11 @@ import {
   IconButton,
   ToggleButtonGroup,
   ToggleButton,
+  Alert,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
 } from '@mui/material';
 import {
   Delete as DeleteIcon,
@@ -20,6 +25,7 @@ import {
   AutoFixHigh as AutoFixHighIcon,
 } from '@mui/icons-material';
 import type { HistoryEntry } from '../../domain/types';
+import { STORAGE_KEYS } from '../../domain/types';
 import {
   getHistory,
   clearHistory,
@@ -33,32 +39,51 @@ type HistoryFilter = 'all' | 'translate' | 'polish';
 export function HistorySection() {
   const [history, setHistory] = React.useState<HistoryEntry[]>([]);
   const [loading, setLoading] = React.useState(true);
+  const [loadError, setLoadError] = React.useState<string | null>(null);
+  const [actionError, setActionError] = React.useState<string | null>(null);
+  const [confirmClearOpen, setConfirmClearOpen] = React.useState(false);
+  const [clearing, setClearing] = React.useState(false);
   const [copiedId, setCopiedId] = React.useState<string | null>(null);
   const [filter, setFilter] = React.useState<HistoryFilter>('all');
 
-  React.useEffect(() => {
-    loadHistory();
-  }, []);
-
-  const loadHistory = async () => {
+  const loadHistory = React.useCallback(async () => {
     try {
       const data = await getHistory();
       setHistory(data);
+      setLoadError(null);
     } catch (error) {
       console.error('Failed to load history', error);
+      setLoadError('Failed to load history');
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  React.useEffect(() => {
+    loadHistory();
+
+    // Refresh live when new entries are added from other tabs/pages
+    const listener = (changes: { [key: string]: chrome.storage.StorageChange }, areaName: string) => {
+      if (areaName === 'local' && changes[STORAGE_KEYS.HISTORY]) {
+        loadHistory();
+      }
+    };
+    chrome.storage.onChanged.addListener(listener);
+    return () => chrome.storage.onChanged.removeListener(listener);
+  }, [loadHistory]);
 
   const handleClearHistory = async () => {
-    if (!confirm('Are you sure you want to clear all history?')) return;
-
+    setClearing(true);
     try {
       await clearHistory();
       setHistory([]);
+      setConfirmClearOpen(false);
     } catch (error) {
       console.error('Failed to clear history', error);
+      setActionError('Failed to clear history');
+      setConfirmClearOpen(false);
+    } finally {
+      setClearing(false);
     }
   };
 
@@ -67,6 +92,8 @@ export function HistorySection() {
     if (success) {
       setCopiedId(id);
       setTimeout(() => setCopiedId(null), 2000);
+    } else {
+      setActionError('Failed to copy to clipboard');
     }
   };
 
@@ -132,13 +159,55 @@ export function HistorySection() {
           <Button
             variant="outlined"
             color="error"
-            onClick={handleClearHistory}
+            onClick={() => setConfirmClearOpen(true)}
             startIcon={<DeleteIcon />}
           >
             Clear All
           </Button>
         )}
       </Box>
+
+      {loadError && (
+        <Box sx={{ px: 4, pt: 3 }}>
+          <Alert
+            severity="error"
+            sx={{ borderRadius: '12px' }}
+            action={
+              <Button color="inherit" size="small" onClick={() => { setLoading(true); loadHistory(); }}>
+                Retry
+              </Button>
+            }
+          >
+            {loadError}
+          </Alert>
+        </Box>
+      )}
+
+      {actionError && (
+        <Box sx={{ px: 4, pt: 3 }}>
+          <Alert severity="error" sx={{ borderRadius: '12px' }} onClose={() => setActionError(null)}>
+            {actionError}
+          </Alert>
+        </Box>
+      )}
+
+      {/* Clear confirmation */}
+      <Dialog open={confirmClearOpen} onClose={() => !clearing && setConfirmClearOpen(false)} maxWidth="xs" fullWidth>
+        <DialogTitle>Clear all history?</DialogTitle>
+        <DialogContent>
+          <Typography color="text.secondary">
+            This permanently deletes all {history.length} history {history.length === 1 ? 'entry' : 'entries'}.
+          </Typography>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button onClick={() => setConfirmClearOpen(false)} disabled={clearing}>
+            Cancel
+          </Button>
+          <Button onClick={handleClearHistory} color="error" variant="contained" disabled={clearing}>
+            {clearing ? 'Clearing...' : 'Clear All'}
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       {/* Filter Bar */}
       {history.length > 0 && (
@@ -180,10 +249,12 @@ export function HistorySection() {
             <ToggleButton value="all">
               All
             </ToggleButton>
-            <ToggleButton value="translate" startIcon={<TranslateIcon fontSize="small" />}>
+            <ToggleButton value="translate" sx={{ gap: 0.75 }}>
+              <TranslateIcon fontSize="small" />
               Translate
             </ToggleButton>
-            <ToggleButton value="polish" startIcon={<AutoFixHighIcon fontSize="small" />}>
+            <ToggleButton value="polish" sx={{ gap: 0.75 }}>
+              <AutoFixHighIcon fontSize="small" />
               Polish
             </ToggleButton>
           </ToggleButtonGroup>
@@ -192,7 +263,7 @@ export function HistorySection() {
 
       {/* Content */}
       <Box sx={{ flex: 1, overflowY: 'auto', p: 4 }}>
-        {filteredHistory.length === 0 ? (
+        {filteredHistory.length === 0 && !loadError ? (
           <Card
             variant="outlined"
             sx={{
@@ -280,6 +351,7 @@ export function HistorySection() {
                         </Typography>
                         <Typography
                           variant="body2"
+                          title={entry.original}
                           sx={{
                             fontSize: '0.9rem',
                             color: 'text.secondary',
@@ -303,6 +375,7 @@ export function HistorySection() {
                         </Typography>
                         <Typography
                           variant="body1"
+                          title={entry.processed}
                           sx={{
                             fontSize: '1rem',
                             color: entry.type === 'translate' ? 'primary.main' : 'secondary.main',
