@@ -1,7 +1,77 @@
 import type { ILLMClient } from '../../domain/types.js';
 import type { Config } from '../../domain/types.js';
+import { DEFAULT_CONFIG } from '../../domain/types.js';
 import { createOpenAI } from '@ai-sdk/openai';
 import { generateText, streamText } from 'ai';
+import type { ModelMessage } from 'ai';
+
+const CONNECTION_TEST_TIMEOUT_MS = 30_000;
+
+/**
+ * Result of a connection test against the configured LLM endpoint
+ */
+export interface ConnectionTestResult {
+  model: string;
+  reply: string;
+  latencyMs: number;
+}
+
+/**
+ * Fill {placeholders} in a prompt template.
+ * - Replaces every occurrence (not only the first one)
+ * - Uses a replacer function so `$&`, `$1`... in user text are kept verbatim
+ * - Falls back to the default template when the template is empty
+ * - Appends the text when the template has no {text} placeholder, so input is never lost
+ */
+export function renderPrompt(
+  template: string | undefined,
+  fallback: string,
+  variables: Record<string, string>
+): string {
+  const source = template && template.trim() ? template : fallback;
+  const rendered = source.replace(/\{(\w+)\}/g, (match, key: string) =>
+    Object.prototype.hasOwnProperty.call(variables, key) ? variables[key] : match
+  );
+  if (!source.includes('{text}') && variables.text !== undefined) {
+    return `${rendered}\n\n${variables.text}`;
+  }
+  return rendered;
+}
+
+/**
+ * Build chat messages; the system message is optional and omitted when empty
+ */
+export function buildMessages(systemPrompt: string | undefined, userPrompt: string): ModelMessage[] {
+  const messages: ModelMessage[] = [];
+  if (systemPrompt && systemPrompt.trim()) {
+    messages.push({ role: 'system', content: systemPrompt });
+  }
+  messages.push({ role: 'user', content: userPrompt });
+  return messages;
+}
+
+/**
+ * Turn SDK / network errors into a short, user-facing message
+ */
+export function describeError(error: unknown): string {
+  if (error instanceof Error) {
+    if (error.name === 'TimeoutError' || error.name === 'AbortError') {
+      return 'Request timed out';
+    }
+    const status = (error as { statusCode?: number }).statusCode;
+    if (status === 401 || status === 403) {
+      return `Authentication failed (${status}): check your API key`;
+    }
+    if (status === 404) {
+      return 'Not found (404): check the base URL and model name';
+    }
+    if (error.message === 'Failed to fetch') {
+      return 'Network error: cannot reach the base URL';
+    }
+    return status ? `${error.message} (${status})` : error.message;
+  }
+  return 'Unknown error';
+}
 
 /**
  * OpenAI-compatible LLM client adapter using ai-sdk/openai
@@ -19,7 +89,7 @@ export class OpenAIAdapter implements ILLMClient {
   }
 
   isAvailable(): boolean {
-    return !!this.config.apiKey;
+    return !!this.config.model?.trim();
   }
 
   getModel(): string {
@@ -27,229 +97,153 @@ export class OpenAIAdapter implements ILLMClient {
   }
 
   private createClient() {
-    if (!this.config.apiKey) {
-      throw new Error('API key not configured');
-    }
+    const apiKey = this.config.apiKey?.trim() ?? '';
+    const baseURL = this.config.baseUrl?.trim() || DEFAULT_CONFIG.baseUrl;
 
     return createOpenAI({
-      apiKey: this.config.apiKey,
-      baseURL: this.config.baseUrl,
+      apiKey,
+      baseURL,
+      // API key is optional (e.g. local Ollama / LM Studio / self-hosted gateways):
+      // drop the Authorization header entirely instead of sending "Bearer ".
+      headers: apiKey ? undefined : ({ Authorization: undefined } as unknown as Record<string, string>),
     });
   }
 
   /**
-   * Build the model handle with reasoning/thinking explicitly disabled.
-   * Passing reasoningEffort: 'none' under the OpenAI protocol prevents reasoning
-   * models from emitting <think> blocks by default.
+   * Build the model handle. Reasoning/thinking is disabled per request via
+   * providerOptions reasoningEffort: 'none'.
    */
   private createModel() {
-    return this.createClient().chat(this.config.model);
+    const model = this.config.model?.trim();
+    if (!model) {
+      throw new Error('Model is not configured');
+    }
+    return this.createClient().chat(model);
   }
 
-  async translate(text: string, targetLanguage: string): Promise<string> {
-    const userPrompt = this.config.userPromptTranslate
-      .replace('{text}', text)
-      .replace('{targetLanguage}', targetLanguage);
+  private buildTranslatePrompt(text: string, targetLanguage: string): string {
+    return renderPrompt(this.config.userPromptTranslate, DEFAULT_CONFIG.userPromptTranslate, {
+      text,
+      targetLanguage,
+    });
+  }
 
-    console.log('Tingly Polish: translate API request', {
-      systemPrompt: this.config.systemPrompt,
-      systemPromptLength: this.config.systemPrompt?.length,
-      userPrompt: userPrompt,
-      userPromptLength: userPrompt?.length,
+  private buildPolishPrompt(text: string): string {
+    return renderPrompt(this.config.userPromptPolish, DEFAULT_CONFIG.userPromptPolish, { text });
+  }
+
+  private async generate(userPrompt: string, label: string): Promise<string> {
+    console.log(`Tingly Polish: ${label} API request`, {
+      systemPromptLength: this.config.systemPrompt?.length ?? 0,
+      userPromptLength: userPrompt.length,
       model: this.config.model,
       baseUrl: this.config.baseUrl,
     });
 
-    // Validate inputs
-    if (!this.config.systemPrompt || this.config.systemPrompt.trim().length === 0) {
-      console.error('Tingly Polish: systemPrompt is empty!');
-      throw new Error('System prompt is required but not configured');
-    }
-    if (!userPrompt || userPrompt.trim().length === 0) {
-      console.error('Tingly Polish: userPrompt is empty!');
-      throw new Error('User prompt is required but not provided');
-    }
+    const result = await generateText({
+      model: this.createModel(),
+      messages: buildMessages(this.config.systemPrompt, userPrompt),
+      providerOptions: { openai: { reasoningEffort: 'none' } },
+      onFinish: ({ text, usage, finishReason }) => {
+        console.log(`Tingly Polish: ${label} finished`, {
+          textLength: text?.length ?? 0,
+          usage,
+          finishReason,
+        });
+      },
+    });
+    return result.text;
+  }
 
+  private async *generateStream(userPrompt: string, label: string): AsyncIterable<string> {
+    console.log(`Tingly Polish: ${label} stream API request`, {
+      systemPromptLength: this.config.systemPrompt?.length ?? 0,
+      userPromptLength: userPrompt.length,
+      model: this.config.model,
+      baseUrl: this.config.baseUrl,
+    });
+
+    let streamError: unknown;
+    const result = streamText({
+      model: this.createModel(),
+      messages: buildMessages(this.config.systemPrompt, userPrompt),
+      providerOptions: { openai: { reasoningEffort: 'none' } },
+      // streamText reports request errors via onError instead of throwing;
+      // capture them so callers get a real error instead of an empty result.
+      onError: ({ error }) => {
+        streamError = error;
+      },
+      onFinish: ({ text, usage, finishReason }) => {
+        console.log(`Tingly Polish: ${label} stream finished`, {
+          textLength: text?.length ?? 0,
+          usage,
+          finishReason,
+        });
+      },
+    });
+
+    for await (const chunk of result.textStream) {
+      yield chunk;
+    }
+    if (streamError) {
+      throw streamError;
+    }
+  }
+
+  async translate(text: string, targetLanguage: string): Promise<string> {
     try {
-      const result = await generateText({
-        model: this.createModel(),
-        messages: [
-          { role: 'system', content: this.config.systemPrompt },
-          { role: 'user', content: userPrompt },
-        ],
-        providerOptions: { openai: { reasoningEffort: 'none' } },
-        onFinish: ({ text, usage, finishReason }) => {
-          console.log('Tingly Polish: Translation finished', {
-            textLength: text?.length ?? 0,
-            usage,
-            finishReason,
-          });
-        },
-      });
-      return result.text ?? text;
+      return await this.generate(this.buildTranslatePrompt(text, targetLanguage), 'Translation');
     } catch (error) {
-      if (error instanceof Error) {
-        throw new Error(`Translation failed: ${error.message}`);
-      }
-      throw new Error('Translation failed: Unknown error');
+      throw new Error(`Translation failed: ${describeError(error)}`);
     }
   }
 
   async polish(text: string): Promise<string> {
-    const userPrompt = this.config.userPromptPolish.replace('{text}', text);
-
-    console.log('Tingly Polish: polish API request', {
-      systemPrompt: this.config.systemPrompt,
-      systemPromptLength: this.config.systemPrompt?.length,
-      userPrompt: userPrompt,
-      userPromptLength: userPrompt?.length,
-      model: this.config.model,
-      baseUrl: this.config.baseUrl,
-    });
-
-    // Validate inputs
-    if (!this.config.systemPrompt || this.config.systemPrompt.trim().length === 0) {
-      console.error('Tingly Polish: systemPrompt is empty!');
-      throw new Error('System prompt is required but not configured');
-    }
-    if (!userPrompt || userPrompt.trim().length === 0) {
-      console.error('Tingly Polish: userPrompt is empty!');
-      throw new Error('User prompt is required but not provided');
-    }
-
     try {
-      const result = await generateText({
-        model: this.createModel(),
-        messages: [
-          { role: 'system', content: this.config.systemPrompt },
-          { role: 'user', content: userPrompt },
-        ],
-        providerOptions: { openai: { reasoningEffort: 'none' } },
-        onFinish: ({ text, usage, finishReason }) => {
-          console.log('Tingly Polish: Polish finished', {
-            textLength: text?.length ?? 0,
-            usage,
-            finishReason,
-          });
-        },
-      });
-      return result.text ?? text;
+      return await this.generate(this.buildPolishPrompt(text), 'Polish');
     } catch (error) {
-      if (error instanceof Error) {
-        throw new Error(`Polish failed: ${error.message}`);
-      }
-      throw new Error('Polish failed: Unknown error');
+      throw new Error(`Polish failed: ${describeError(error)}`);
     }
   }
 
   async *translateStream(text: string, targetLanguage: string): AsyncIterable<string> {
-    const userPrompt = this.config.userPromptTranslate
-      .replace('{text}', text)
-      .replace('{targetLanguage}', targetLanguage);
-
-    console.log('Tingly Polish: translateStream API request', {
-      systemPrompt: this.config.systemPrompt,
-      systemPromptLength: this.config.systemPrompt?.length,
-      userPrompt: userPrompt,
-      userPromptLength: userPrompt?.length,
-      model: this.config.model,
-      baseUrl: this.config.baseUrl,
-    });
-
-    // Validate inputs
-    if (!this.config.systemPrompt || this.config.systemPrompt.trim().length === 0) {
-      console.error('Tingly Polish: systemPrompt is empty!');
-      throw new Error('System prompt is required but not configured');
-    }
-    if (!userPrompt || userPrompt.trim().length === 0) {
-      console.error('Tingly Polish: userPrompt is empty!');
-      throw new Error('User prompt is required but not provided');
-    }
-
     try {
-      const result = await streamText({
-        model: this.createModel(),
-        messages: [
-          { role: 'system', content: this.config.systemPrompt },
-          { role: 'user', content: userPrompt },
-        ],
-        providerOptions: { openai: { reasoningEffort: 'none' } },
-        onFinish: ({ text, usage, finishReason }) => {
-          console.log('Tingly Polish: Translation stream finished', {
-            textLength: text?.length ?? 0,
-            usage,
-            finishReason,
-          });
-        },
-      });
-      for await (const chunk of result.textStream) {
-        yield chunk;
-      }
+      yield* this.generateStream(this.buildTranslatePrompt(text, targetLanguage), 'Translation');
     } catch (error) {
-      if (error instanceof Error) {
-        throw new Error(`Translation streaming failed: ${error.message}`);
-      }
-      throw new Error('Translation streaming failed: Unknown error');
+      throw new Error(`Translation streaming failed: ${describeError(error)}`);
     }
   }
 
   async *polishStream(text: string): AsyncIterable<string> {
-    const userPrompt = this.config.userPromptPolish.replace('{text}', text);
-
-    console.log('Tingly Polish: polishStream API request', {
-      systemPrompt: this.config.systemPrompt,
-      systemPromptLength: this.config.systemPrompt?.length,
-      userPrompt: userPrompt,
-      userPromptLength: userPrompt?.length,
-      model: this.config.model,
-      baseUrl: this.config.baseUrl,
-    });
-
-    // Validate inputs
-    if (!this.config.systemPrompt || this.config.systemPrompt.trim().length === 0) {
-      console.error('Tingly Polish: systemPrompt is empty!');
-      throw new Error('System prompt is required but not configured');
-    }
-    if (!userPrompt || userPrompt.trim().length === 0) {
-      console.error('Tingly Polish: userPrompt is empty!');
-      throw new Error('User prompt is required but not provided');
-    }
-
     try {
-      const result = await streamText({
-        model: this.createModel(),
-        messages: [
-          { role: 'system', content: this.config.systemPrompt },
-          { role: 'user', content: userPrompt },
-        ],
-        providerOptions: { openai: { reasoningEffort: 'none' } },
-        onFinish: ({ text, usage, finishReason }) => {
-          console.log('Tingly Polish: Polish stream finished', {
-            textLength: text?.length ?? 0,
-            usage,
-            finishReason,
-          });
-        },
-      });
-
-      let chunkCount = 0;
-      for await (const chunk of result.textStream) {
-        chunkCount++;
-        if (chunkCount === 1) {
-          console.log('Tingly Polish: First chunk received:', chunk);
-        }
-        if (chunkCount % 10 === 0) {
-          console.log(`Tingly Polish: ${chunkCount} chunks received from AI SDK`);
-        }
-        yield chunk;
-      }
-      console.log(`Tingly Polish: Total chunks from AI SDK: ${chunkCount}`);
+      yield* this.generateStream(this.buildPolishPrompt(text), 'Polish');
     } catch (error) {
       console.error('Tingly Polish: Stream error:', error);
-      if (error instanceof Error) {
-        throw new Error(`Polish streaming failed: ${error.message}`);
-      }
-      throw new Error('Polish streaming failed: Unknown error');
+      throw new Error(`Polish streaming failed: ${describeError(error)}`);
+    }
+  }
+
+  /**
+   * Send a tiny request to verify base URL, API key and model.
+   */
+  async testConnection(): Promise<ConnectionTestResult> {
+    const start = Date.now();
+    try {
+      const result = await generateText({
+        model: this.createModel(),
+        messages: [{ role: 'user', content: 'Reply with "OK" only.' }],
+        maxOutputTokens: 16,
+        maxRetries: 0,
+        abortSignal: AbortSignal.timeout(CONNECTION_TEST_TIMEOUT_MS),
+        providerOptions: { openai: { reasoningEffort: 'none' } },
+      });
+      return {
+        model: this.config.model.trim(),
+        reply: result.text.trim(),
+        latencyMs: Date.now() - start,
+      };
+    } catch (error) {
+      throw new Error(describeError(error));
     }
   }
 }
@@ -262,17 +256,10 @@ export class MockLLMClient implements ILLMClient {
   private config: Config;
 
   constructor(config: Config = {
+    ...DEFAULT_CONFIG,
     apiKey: 'mock-key',
     baseUrl: 'https://mock.example.com',
     model: 'mock-model',
-    systemPrompt: '',
-    userPromptTranslate: '',
-    userPromptPolish: '',
-    triggerTranslateT1: '   ',
-    triggerTranslateT2: '   ',
-    triggerPolish: '   ',
-    targetLanguageT1: 'English',
-    targetLanguageT2: 'Chinese',
     useMock: true,
     siteMappings: [],
   }) {
@@ -401,7 +388,10 @@ export class MockLLMClient implements ILLMClient {
  */
 export class LLMClientFactory {
   static create(config: Config): ILLMClient {
-    if (config.useMock || !config.apiKey) {
+    // Only use the mock when explicitly enabled. An empty API key is valid
+    // (local / keyless OpenAI-compatible servers), so it must not silently
+    // fall back to fake results.
+    if (config.useMock) {
       return new MockLLMClient(config);
     }
 
