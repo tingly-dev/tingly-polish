@@ -19,6 +19,8 @@ import { getConfig, processDirectText } from '../lib/api';
 import { copyToClipboard } from '../lib/api';
 import { LANGUAGE_NATIVE_NAMES } from '../../domain/constants';
 
+const MAX_INPUT_CHARS = 5000;
+
 export function QuickProcessPage() {
   const [input, setInput] = React.useState('');
   const [result, setResult] = React.useState('');
@@ -26,23 +28,26 @@ export function QuickProcessPage() {
   const [currentOp, setCurrentOp] = React.useState<string | null>(null);
   const [config, setConfig] = React.useState<Config | null>(null);
   const [message, setMessage] = React.useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const messageTimerRef = React.useRef<number | null>(null);
 
   React.useEffect(() => {
-    loadConfig();
+    getConfig()
+      .then(setConfig)
+      .catch(() => showMessage('error', 'Failed to load configuration'));
+    return () => {
+      if (messageTimerRef.current) clearTimeout(messageTimerRef.current);
+    };
   }, []);
 
-  const loadConfig = async () => {
-    try {
-      const data = await getConfig();
-      setConfig(data);
-    } catch {
-      showMessage('error', 'Failed to load configuration');
-    }
-  };
-
+  // Success messages auto-dismiss; errors stay until closed so they aren't missed.
+  // A new message cancels the previous timer so it can't dismiss the new one early.
   const showMessage = (type: 'success' | 'error', text: string) => {
+    if (messageTimerRef.current) clearTimeout(messageTimerRef.current);
+    messageTimerRef.current = null;
     setMessage({ type, text });
-    setTimeout(() => setMessage(null), 3000);
+    if (type === 'success') {
+      messageTimerRef.current = window.setTimeout(() => setMessage(null), 3000);
+    }
   };
 
   const handleProcess = async (type: 'translate-t1' | 'translate-t2' | 'polish') => {
@@ -51,6 +56,7 @@ export function QuickProcessPage() {
     setProcessing(true);
     setCurrentOp(type);
     setResult('');
+    setMessage(null);
 
     try {
       const response = await processDirectText(input, type);
@@ -121,6 +127,7 @@ export function QuickProcessPage() {
               onChange={(e) => setInput(e.target.value)}
               disabled={processing}
               fullWidth
+              inputProps={{ maxLength: MAX_INPUT_CHARS }}
               sx={{
                 '& .MuiOutlinedInput-root': {
                   borderRadius: '12px',
@@ -128,8 +135,11 @@ export function QuickProcessPage() {
               }}
             />
             <Box sx={{ mt: 1, display: 'flex', justifyContent: 'flex-end' }}>
-              <Typography variant="caption" color="text.secondary">
-                {input.length} / 5000 characters
+              <Typography
+                variant="caption"
+                color={input.length >= MAX_INPUT_CHARS ? 'warning.main' : 'text.secondary'}
+              >
+                {input.length} / {MAX_INPUT_CHARS} characters
               </Typography>
             </Box>
           </Box>
