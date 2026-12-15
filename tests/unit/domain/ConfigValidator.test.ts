@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { validateConfig, hasErrors } from '../../../src/domain/services/ConfigValidator';
+import { validateConfig, hasErrors, findTriggerConflicts } from '../../../src/domain/services/ConfigValidator';
 import { DEFAULT_CONFIG } from '../../../src/domain/types';
 
 describe('validateConfig', () => {
@@ -31,5 +31,41 @@ describe('validateConfig', () => {
 
   it('only validates the fields that are present', () => {
     expect(validateConfig({ model: 'gpt-4o-mini' })).toEqual({});
+  });
+});
+
+describe('findTriggerConflicts', () => {
+  it('has no conflicts for the default config', () => {
+    expect(findTriggerConflicts(DEFAULT_CONFIG)).toEqual({});
+  });
+
+  it('flags later triggers that duplicate an earlier one', () => {
+    const conflicts = findTriggerConflicts({
+      triggerTranslateT1: '   ',
+      triggerTranslateT2: '   ',
+      triggerPolish: '   ',
+    });
+    expect(conflicts.triggerTranslateT1).toBeUndefined();
+    expect(conflicts.triggerTranslateT2).toContain('Translate 1');
+    expect(conflicts.triggerPolish).toContain('Translate 1');
+  });
+
+  it('flags a later trigger whose pattern ends with an earlier one', () => {
+    const conflicts = findTriggerConflicts({
+      triggerTranslateT1: '  ',
+      triggerTranslateT2: ';;',
+      triggerPolish: '   ',
+    });
+    expect(conflicts.triggerTranslateT2).toBeUndefined();
+    expect(conflicts.triggerPolish).toContain('Translate 1');
+  });
+
+  it('ignores disabled (empty) triggers', () => {
+    const conflicts = findTriggerConflicts({
+      triggerTranslateT1: '',
+      triggerTranslateT2: '   ',
+      triggerPolish: ';;;',
+    });
+    expect(conflicts).toEqual({});
   });
 });

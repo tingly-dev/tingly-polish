@@ -20,8 +20,18 @@ import { useAutoSave } from '../hooks/useAutoSave';
 import { useSettingsContext } from '../contexts/SettingsContext';
 import { TriggerKeys } from '../../popup/components/TriggerKeys';
 import { LANGUAGE_NATIVE_NAMES, AVAILABLE_LANGUAGES } from '../../domain/constants';
+import { findTriggerConflicts } from '../../domain/services/ConfigValidator';
 
 const SECTION_ID = 'triggers';
+
+function ConflictWarning({ message }: { message?: string }) {
+  if (!message) return null;
+  return (
+    <Alert severity="warning" sx={{ borderRadius: '12px' }}>
+      {message}
+    </Alert>
+  );
+}
 
 export function TriggersSection() {
   const [config, setConfig] = React.useState<Config | null>(null);
@@ -35,6 +45,11 @@ export function TriggersSection() {
     if (!config) return null;
     return { ...config, ...pendingChanges };
   }, [config, pendingChanges]);
+
+  const conflicts = React.useMemo(
+    () => (displayConfig ? findTriggerConflicts(displayConfig) : {}),
+    [displayConfig]
+  );
 
   const autoSave = useAutoSave(
     config || ({} as Config),
@@ -238,6 +253,7 @@ export function TriggersSection() {
                   onChange={(value) => handleFieldChange('triggerTranslateT2', value)}
                   helperText="Click keys to set the pattern that triggers T2 translation. Leave empty to disable auto-trigger."
                 />
+                <ConflictWarning message={conflicts.triggerTranslateT2} />
                 <TextField
                   select
                   label="Translate 2 Target Language"
@@ -272,12 +288,15 @@ export function TriggersSection() {
                 borderColor: 'divider',
               }}
             >
-              <TriggerKeys
-                label="Polish Trigger"
-                value={displayConfig.triggerPolish || ''}
-                onChange={(value) => handleFieldChange('triggerPolish', value)}
-                helperText="Click keys to set the pattern that triggers polish. Leave empty to disable auto-trigger."
-              />
+              <Box display="flex" flexDirection="column" gap={3}>
+                <TriggerKeys
+                  label="Polish Trigger"
+                  value={displayConfig.triggerPolish || ''}
+                  onChange={(value) => handleFieldChange('triggerPolish', value)}
+                  helperText="Click keys to set the pattern that triggers polish. Leave empty to disable auto-trigger."
+                />
+                <ConflictWarning message={conflicts.triggerPolish} />
+              </Box>
             </Box>
           </Box>
 
@@ -292,7 +311,7 @@ export function TriggersSection() {
             }}
           >
             <Typography variant="body2" color="text.secondary">
-              <strong>How it works:</strong> Type the trigger key pattern in any input field and the extension will automatically process your text. The default trigger is triple space (three spaces). Leave any trigger pattern empty to disable that auto-trigger feature.
+              <strong>How it works:</strong> Type the trigger key pattern in any input field and the extension will automatically process your text. The default Translate 1 trigger is triple space (three spaces). Triggers are checked in order (Translate 1 → Translate 2 → Polish) and the first match wins, so each trigger needs a distinct pattern. Leave any trigger pattern empty to disable that auto-trigger feature.
             </Typography>
           </Box>
         </Box>

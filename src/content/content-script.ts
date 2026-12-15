@@ -16,8 +16,8 @@ export class InputHandler {
     targetLanguageT2: string;
   } = {
     triggerTranslateT1: '   ',
-    triggerTranslateT2: '   ',
-    triggerPolish: '   ',
+    triggerTranslateT2: '',
+    triggerPolish: '',
     targetLanguageT1: 'English',
     targetLanguageT2: 'Chinese',
   };
