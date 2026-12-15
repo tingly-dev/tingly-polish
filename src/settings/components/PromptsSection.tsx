@@ -20,8 +20,21 @@ import { getConfig, updateConfig } from '../lib/api';
 import { useAutoSave } from '../hooks/useAutoSave';
 import { useSettingsContext } from '../contexts/SettingsContext';
 import { DEFAULT_CONFIG } from '../../domain/types';
+import { validateConfig, hasErrors } from '../../domain/services/ConfigValidator';
 
 const SECTION_ID = 'prompts';
+
+/**
+ * Helper text for a user prompt template: validation error first,
+ * then a hint when {text} is missing (the input gets appended at the end).
+ */
+function promptHelperText(value: string, error: string | undefined, placeholders: string): string {
+  if (error) return error;
+  if (value && !value.includes('{text}')) {
+    return `No {text} placeholder: the input text will be appended to the end. Available placeholders: ${placeholders}`;
+  }
+  return `Available placeholders: ${placeholders}`;
+}
 
 export function PromptsSection() {
   const [config, setConfig] = React.useState<Config | null>(null);
@@ -64,17 +77,35 @@ export function PromptsSection() {
     loadConfig();
   }, []);
 
+  const fieldErrors = React.useMemo(() => {
+    if (!displayConfig) return {};
+    return validateConfig({
+      userPromptTranslate: displayConfig.userPromptTranslate,
+      userPromptPolish: displayConfig.userPromptPolish,
+    });
+  }, [displayConfig]);
+  const isValid = !hasErrors(fieldErrors);
+
+  // Refuse to persist invalid prompts (also used by "Save and Switch")
+  const saveSection = React.useCallback(async () => {
+    if (!isValid) {
+      setError('Please fix the highlighted prompts before saving');
+      throw new Error('Invalid configuration');
+    }
+    await autoSave.saveNow();
+  }, [isValid, autoSave]);
+
   React.useEffect(() => {
     registerSection(SECTION_ID, {
       hasPendingChanges: autoSave.hasPendingChanges,
-      save: autoSave.saveNow,
+      save: saveSection,
       discardChanges: autoSave.discardChanges,
     });
 
     return () => {
       unregisterSection(SECTION_ID);
     };
-  }, [autoSave, registerSection, unregisterSection]);
+  }, [autoSave, saveSection, registerSection, unregisterSection]);
 
   const loadConfig = async () => {
     try {
@@ -180,8 +211,8 @@ export function PromptsSection() {
           <Button
             variant="contained"
             startIcon={<SaveIcon />}
-            onClick={autoSave.saveNow}
-            disabled={autoSave.isSaving || !autoSave.hasPendingChanges}
+            onClick={() => saveSection().catch(() => {})}
+            disabled={autoSave.isSaving || !autoSave.hasPendingChanges || !isValid}
           >
             {autoSave.isSaving ? 'Saving...' : 'Save'}
           </Button>
@@ -248,7 +279,7 @@ export function PromptsSection() {
               }}
             >
               <TextField
-                label="System Prompt"
+                label="System Prompt (optional)"
                 value={displayConfig.systemPrompt || ''}
                 onChange={(e) => handleFieldChange('systemPrompt', e.target.value)}
                 multiline
@@ -256,7 +287,7 @@ export function PromptsSection() {
                 maxRows={15}
                 placeholder="Enter the system prompt that defines the AI's behavior and role..."
                 fullWidth
-                helperText="This sets the AI's personality and overall behavior for all operations"
+                helperText="Sets the AI's overall behavior. Leave empty to send no system message (some models don't support one)."
               />
             </Box>
           </Box>
@@ -296,7 +327,13 @@ export function PromptsSection() {
                 maxRows={15}
                 placeholder="Enter the prompt template for translation..."
                 fullWidth
-                helperText="Available placeholders: {text}, {targetLanguage}"
+                required
+                error={!!fieldErrors.userPromptTranslate}
+                helperText={promptHelperText(
+                  displayConfig.userPromptTranslate || '',
+                  fieldErrors.userPromptTranslate,
+                  '{text}, {targetLanguage}'
+                )}
               />
             </Box>
           </Box>
@@ -336,7 +373,13 @@ export function PromptsSection() {
                 maxRows={15}
                 placeholder="Enter the prompt template for text polishing..."
                 fullWidth
-                helperText="Available placeholder: {text}"
+                required
+                error={!!fieldErrors.userPromptPolish}
+                helperText={promptHelperText(
+                  displayConfig.userPromptPolish || '',
+                  fieldErrors.userPromptPolish,
+                  '{text}'
+                )}
               />
             </Box>
           </Box>

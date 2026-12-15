@@ -45,6 +45,18 @@ export async function resetConfig(): Promise<Config> {
 }
 
 /**
+ * Test the LLM connection with the given (possibly unsaved) API settings
+ */
+export async function testConnection(
+  settings: Pick<Config, 'apiKey' | 'baseUrl' | 'model'>
+): Promise<{ model: string; reply: string; latencyMs: number }> {
+  return sendMessage<Partial<Config>, { model: string; reply: string; latencyMs: number }>(
+    MessageTopics.TEST_CONNECTION,
+    settings
+  );
+}
+
+/**
  * Get history entries
  */
 export async function getHistory(): Promise<HistoryEntry[]> {

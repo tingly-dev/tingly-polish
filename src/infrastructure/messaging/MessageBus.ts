@@ -123,4 +123,5 @@ export const MessageTopics = {
   PROCESS_TEXT_STREAM: 'PROCESS_TEXT_STREAM' as MessageType,
   PROCESS_DIRECT_TEXT: 'PROCESS_DIRECT_TEXT' as MessageType,
   REPLACE_TEXT: 'REPLACE_TEXT' as MessageType,
+  TEST_CONNECTION: 'TEST_CONNECTION' as MessageType,
 } as const;

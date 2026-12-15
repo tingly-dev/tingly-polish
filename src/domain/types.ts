@@ -181,7 +181,8 @@ export type MessageType =
   | 'STREAM_CHUNK'
   | 'STREAM_ERROR'
   | 'REPLACE_TEXT'
-  | 'PROCESS_DIRECT_TEXT';
+  | 'PROCESS_DIRECT_TEXT'
+  | 'TEST_CONNECTION';
 
 export type Message<T = unknown> = {
   type: MessageType;

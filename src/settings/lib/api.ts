@@ -3,6 +3,7 @@ export {
   getConfig,
   updateConfig,
   resetConfig,
+  testConnection,
   getHistory,
   clearHistory,
   formatTimestamp,

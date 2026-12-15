@@ -1,7 +1,9 @@
 import { ChromeConfigRepository, ChromeHistoryRepository } from '../infrastructure/storage/ChromeStorageAdapter.js';
 import { LLMClientFactory } from '../infrastructure/llm/LLMClients.js';
+import type { ConnectionTestResult } from '../infrastructure/llm/LLMClients.js';
 import { ChromeMessageBus, MessageTopics } from '../infrastructure/messaging/MessageBus.js';
 import type { Config, HistoryEntry, ProcessTextPayload, ProcessDirectTextPayload, ProcessDirectTextResponse } from '../domain/types.js';
+import { DEFAULT_CONFIG } from '../domain/types.js';
 import { textProcessor } from '../domain/services/TextProcessor.js';
 
 /**
@@ -116,6 +118,16 @@ class ServiceWorker {
       MessageTopics.PROCESS_DIRECT_TEXT,
       async (payload) => {
         return await this.processDirectText(payload);
+      }
+    );
+
+    // Connection test handler: tests the (possibly unsaved) config passed by the settings page
+    this.messageBus.onMessage<Partial<Config>, ConnectionTestResult>(
+      MessageTopics.TEST_CONNECTION,
+      async (overrides) => {
+        await this.initPromise;
+        const config = { ...(this.currentConfig ?? DEFAULT_CONFIG), ...overrides };
+        return await LLMClientFactory.createOpenAI(config).testConnection();
       }
     );
 
