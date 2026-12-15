@@ -41,7 +41,7 @@ export function positionNearSelection(
   const scrollY = window.scrollY || window.pageYOffset;
 
   // Default: center above selection
-  let left = selectionRect.left + scrollX + (selectionRect.width / 2) - (elementWidth / 2);
+  const left = selectionRect.left + scrollX + (selectionRect.width / 2) - (elementWidth / 2);
   let top = selectionRect.top + scrollY - elementHeight - opts.gap;
 
   // Determine if should be below instead

@@ -349,8 +349,6 @@ export class InputHandler {
 }
 
 // Initialize when DOM is ready
-let inputHandlerInstance: InputHandler | null = null;
-
 function initializeHandlers() {
   // Clean up existing instances
   TextSelectionHandler.destroy();
@@ -358,8 +356,8 @@ function initializeHandlers() {
   // Initialize selection handler first
   TextSelectionHandler.getInstance();
 
-  // Create input handler
-  inputHandlerInstance = new InputHandler();
+  // Create input handler (registers its own listeners)
+  new InputHandler();
 }
 
 if (document.readyState === 'loading') {

@@ -21,7 +21,6 @@ import {
 } from '@mui/icons-material';
 import { SettingsLayout } from './components/SettingsLayout';
 import { NavItem } from './components/NavItem';
-import { SaveIndicator } from './components/SaveIndicator';
 import { ApiConfigSection } from './components/ApiConfigSection';
 import { TriggersSection } from './components/TriggersSection';
 import { PromptsSection } from './components/PromptsSection';

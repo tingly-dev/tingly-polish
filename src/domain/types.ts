@@ -339,7 +339,7 @@ export function matchesUrlPattern(url: string, pattern: string): boolean {
     const pathname = urlObj.pathname;
 
     // Convert pattern to regex
-    let regexPattern = pattern
+    const regexPattern = pattern
       .replace(/\./g, '\\.')  // Escape dots
       .replace(/\*/g, '.*');   // Convert wildcards to .*
 

@@ -11,8 +11,8 @@
         "test:ui": "vitest --ui",
         "test:coverage": "vitest --coverage",
         "test:e2e": "playwright test",
-        "lint": "eslint src --ext .ts,.tsx",
-        "lint:fix": "eslint src --ext .ts,.tsx --fix",
+        "lint": "eslint src",
+        "lint:fix": "eslint src --fix",
         "type-check": "tsc --noEmit"
     },
     "dependencies": {

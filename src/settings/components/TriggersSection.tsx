@@ -59,7 +59,7 @@ export function TriggersSection() {
       setPendingChanges({});
     },
     {
-      onError: (err) => {
+      onError: () => {
         setError('Failed to save configuration');
         setTimeout(() => setError(null), 3000);
       },

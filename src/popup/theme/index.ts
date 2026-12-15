@@ -1,5 +1,3 @@
-import { Theme } from '@mui/material/styles';
-import { alpha } from '@mui/material/styles';
 import { createTheme as muiCreateTheme } from '@mui/material/styles';
 
 // Custom fonts via Google Fonts - Clean modern pairing

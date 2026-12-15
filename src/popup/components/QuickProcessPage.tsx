@@ -75,11 +75,6 @@ export function QuickProcessPage() {
     }
   };
 
-  const getOperationLabel = (type: 'translate-t1' | 'translate-t2' | 'polish') => {
-    if (type === 'translate-t1') return `T1: ${LANGUAGE_NATIVE_NAMES[config?.targetLanguageT1 || 'English']}`;
-    if (type === 'translate-t2') return `T2: ${LANGUAGE_NATIVE_NAMES[config?.targetLanguageT2 || 'Chinese']}`;
-    return 'Polish';
-  };
 
   return (
     <Box display="flex" flexDirection="column" height="100%">
