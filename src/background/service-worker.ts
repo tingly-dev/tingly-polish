@@ -24,6 +24,12 @@ class ServiceWorker {
     this.historyRepository = new ChromeHistoryRepository();
     this.messageBus = new ChromeMessageBus();
 
+    // Register handlers synchronously: an MV3 service worker is woken by the
+    // incoming message itself, so handlers registered after an await would miss
+    // it and the sender would get an empty response. Handlers that need config
+    // await initPromise instead.
+    this.setupMessageHandlers();
+
     // Store initialization promise to ensure handlers wait for it
     this.initPromise = this.initialize();
   }
@@ -34,9 +40,6 @@ class ServiceWorker {
 
     // Initialize LLM client
     this.updateLLMClient();
-
-    // Setup message handlers
-    this.setupMessageHandlers();
 
     // Subscribe to config changes
     this.configRepository.subscribe((config) => {

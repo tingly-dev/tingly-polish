@@ -22,7 +22,11 @@ export class ChromeMessageBus implements IMessageBus {
         id: this.generateId(),
       });
 
-      if (response?.error) {
+      if (!response) {
+        throw new Error('No response from the extension background service. Please try again.');
+      }
+
+      if (response.error) {
         throw new Error(response.error);
       }
 
