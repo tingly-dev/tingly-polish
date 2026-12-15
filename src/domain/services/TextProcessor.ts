@@ -31,9 +31,9 @@ export class TextProcessor {
    * @returns Plain text content
    */
   htmlToText(html: string): string {
-    const div = document.createElement('div');
-    div.textContent = html;
-    return div.textContent ?? '';
+    // DOMParser builds an inert document: scripts and event handlers never run
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    return doc.body.textContent ?? '';
   }
 
   /**
@@ -116,7 +116,8 @@ export class TextProcessor {
       hash = ((hash << 5) - hash) + char;
       hash = hash & hash; // Convert to 32-bit integer
     }
-    return `text-${Math.abs(hash)}-${Date.now()}`;
+    // Random suffix keeps IDs unique when the same text is processed within the same millisecond
+    return `text-${Math.abs(hash)}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   }
 }
 

@@ -15,7 +15,7 @@ export class PromptBuilder {
       config.userPromptTranslate,
       {
         text,
-        targetLanguage: config.targetLanguage,
+        targetLanguage: config.targetLanguage ?? config.targetLanguageT1,
       }
     );
 

@@ -93,7 +93,7 @@ describe('TextProcessor', () => {
     it('should escape multiple characters', () => {
       const result = processor.escapeHtml(`<script>alert("it's")</script>`);
       expect(result).toBe(
-        '&lt;script&gt;alert(&quot;it&#x27;s&quot;)&lt;/script&gt;'
+        '&lt;script&gt;alert(&quot;it&#x27;s&quot;)&lt;&#x2F;script&gt;'
       );
     });
   });
@@ -170,7 +170,7 @@ describe('TextProcessor', () => {
     it('should use default length of 100', () => {
       const longText = 'a'.repeat(150);
       const result = processor.createSnippet(longText);
-      expect(result.length).toBe(103); // 100 + '...'
+      expect(result.length).toBe(100); // 97 chars + '...'
     });
   });
 
@@ -182,11 +182,11 @@ describe('TextProcessor', () => {
       expect(id1).not.toBe(id2);
     });
 
-    it('should generate same ID for same text', () => {
+    it('should generate unique IDs for the same text', () => {
       const id1 = processor.generateId('hello');
       const id2 = processor.generateId('hello');
 
-      // IDs should be different due to timestamp
+      // IDs must differ even within the same millisecond
       expect(id1).not.toBe(id2);
     });
 

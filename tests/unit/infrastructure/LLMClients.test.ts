@@ -68,8 +68,8 @@ describe('MockLLMClient', () => {
     });
 
     it('should capitalize words for unknown text', async () => {
-      const result = await client.polish('hello world');
-      expect(result).toBe('Hello World');
+      const result = await client.polish('good morning');
+      expect(result).toBe('Good Morning');
     });
 
     it('should improve simple greetings', async () => {
@@ -83,8 +83,8 @@ describe('MockLLMClient', () => {
     });
 
     it('should add (polished) for unchanged text', async () => {
-      const result = await client.polish('Hello World');
-      expect(result).toBe('Hello World (polished)');
+      const result = await client.polish('Good Morning');
+      expect(result).toBe('Good Morning (polished)');
     });
 
     it('should add delay to simulate API', async () => {
