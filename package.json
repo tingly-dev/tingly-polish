@@ -17,6 +17,7 @@
     },
     "dependencies": {
         "@ai-sdk/openai": "^3.0.23",
+        "@ai-sdk/openai-compatible": "^2",
         "@emotion/react": "^11.14.0",
         "@emotion/styled": "^11.14.1",
         "@mui/icons-material": "^6.5.0",

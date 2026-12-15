@@ -42,6 +42,9 @@ export interface Config {
 
   // Settings
   useMock: boolean;
+  // Send reasoning_effort: 'none' to turn off thinking on reasoning models
+  // (opt-in: servers that don't know the parameter reject the request)
+  disableReasoning: boolean;
 
   // Custom site mappings
   siteMappings: SiteMapping[];
@@ -97,6 +100,7 @@ Detect language in text and Keep original language even mixture.`,
   targetLanguageT1: 'English',
   targetLanguageT2: 'Chinese',
   useMock: false,  // Real provider by default; mock must be opted into explicitly
+  disableReasoning: false,
   siteMappings: [...DEFAULT_SITE_MAPPINGS],
 };
 

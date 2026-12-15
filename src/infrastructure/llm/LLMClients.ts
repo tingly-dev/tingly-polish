@@ -1,11 +1,14 @@
 import type { ILLMClient } from '../../domain/types.js';
 import type { Config } from '../../domain/types.js';
 import { DEFAULT_CONFIG } from '../../domain/types.js';
-import { createOpenAI } from '@ai-sdk/openai';
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { generateText, streamText } from 'ai';
 import type { ModelMessage } from 'ai';
 
 const CONNECTION_TEST_TIMEOUT_MS = 30_000;
+
+// Provider name; also the providerOptions key read by @ai-sdk/openai-compatible
+const PROVIDER_NAME = 'tingly';
 
 /**
  * Result of a connection test against the configured LLM endpoint
@@ -51,6 +54,15 @@ export function buildMessages(systemPrompt: string | undefined, userPrompt: stri
 }
 
 /**
+ * Normalize a user-entered base URL: the SDK appends /chat/completions itself,
+ * so accept a pasted full endpoint URL and trailing slashes.
+ */
+export function normalizeBaseUrl(baseUrl: string | undefined): string {
+  const trimmed = baseUrl?.trim() || DEFAULT_CONFIG.baseUrl;
+  return trimmed.replace(/\/+$/, '').replace(/\/chat\/completions$/, '');
+}
+
+/**
  * Turn SDK / network errors into a short, user-facing message
  */
 export function describeError(error: unknown): string {
@@ -74,8 +86,10 @@ export function describeError(error: unknown): string {
 }
 
 /**
- * OpenAI-compatible LLM client adapter using ai-sdk/openai
- * This SDK provides automatic streaming with clean API
+ * OpenAI-compatible LLM client adapter built on the ai-sdk
+ * (`ai` + `@ai-sdk/openai-compatible`), which targets third-party
+ * OpenAI-compatible servers: no Authorization header without an API key and
+ * no OpenAI-only request parameters unless explicitly requested.
  */
 export class OpenAIAdapter implements ILLMClient {
   private config: Config;
@@ -96,29 +110,28 @@ export class OpenAIAdapter implements ILLMClient {
     return this.config.model;
   }
 
-  private createClient() {
-    const apiKey = this.config.apiKey?.trim() ?? '';
-    const baseURL = this.config.baseUrl?.trim() || DEFAULT_CONFIG.baseUrl;
-
-    return createOpenAI({
-      apiKey,
-      baseURL,
-      // API key is optional (e.g. local Ollama / LM Studio / self-hosted gateways):
-      // drop the Authorization header entirely instead of sending "Bearer ".
-      headers: apiKey ? undefined : ({ Authorization: undefined } as unknown as Record<string, string>),
-    });
-  }
-
-  /**
-   * Build the model handle. Reasoning/thinking is disabled per request via
-   * providerOptions reasoningEffort: 'none'.
-   */
   private createModel() {
     const model = this.config.model?.trim();
     if (!model) {
       throw new Error('Model is not configured');
     }
-    return this.createClient().chat(model);
+    const provider = createOpenAICompatible({
+      name: PROVIDER_NAME,
+      baseURL: normalizeBaseUrl(this.config.baseUrl),
+      apiKey: this.config.apiKey?.trim() || undefined,
+      includeUsage: true,
+    });
+    return provider.chatModel(model);
+  }
+
+  /**
+   * Opt-in: send reasoning_effort: 'none' to disable thinking on reasoning models.
+   * Off by default because many compatible servers reject unknown parameters.
+   */
+  private get providerOptions() {
+    return this.config.disableReasoning
+      ? { [PROVIDER_NAME]: { reasoningEffort: 'none' } }
+      : undefined;
   }
 
   private buildTranslatePrompt(text: string, targetLanguage: string): string {
@@ -143,7 +156,7 @@ export class OpenAIAdapter implements ILLMClient {
     const result = await generateText({
       model: this.createModel(),
       messages: buildMessages(this.config.systemPrompt, userPrompt),
-      providerOptions: { openai: { reasoningEffort: 'none' } },
+      providerOptions: this.providerOptions,
       onFinish: ({ text, usage, finishReason }) => {
         console.log(`Tingly Polish: ${label} finished`, {
           textLength: text?.length ?? 0,
@@ -167,7 +180,7 @@ export class OpenAIAdapter implements ILLMClient {
     const result = streamText({
       model: this.createModel(),
       messages: buildMessages(this.config.systemPrompt, userPrompt),
-      providerOptions: { openai: { reasoningEffort: 'none' } },
+      providerOptions: this.providerOptions,
       // streamText reports request errors via onError instead of throwing;
       // capture them so callers get a real error instead of an empty result.
       onError: ({ error }) => {
@@ -235,7 +248,7 @@ export class OpenAIAdapter implements ILLMClient {
         maxOutputTokens: 16,
         maxRetries: 0,
         abortSignal: AbortSignal.timeout(CONNECTION_TEST_TIMEOUT_MS),
-        providerOptions: { openai: { reasoningEffort: 'none' } },
+        providerOptions: this.providerOptions,
       });
       return {
         model: this.config.model.trim(),

@@ -91,6 +91,7 @@ export function ApiConfigSection() {
         apiKey: displayConfig.apiKey,
         baseUrl: displayConfig.baseUrl,
         model: displayConfig.model,
+        disableReasoning: displayConfig.disableReasoning,
       });
       setTestResult({
         type: 'success',
@@ -278,7 +279,7 @@ export function ApiConfigSection() {
                   onChange={(e) => handleFieldChange('baseUrl', e.target.value)}
                   placeholder="https://api.openai.com/v1"
                   error={!!fieldErrors.baseUrl}
-                  helperText={fieldErrors.baseUrl || 'OpenAI-compatible endpoint, usually ending with /v1'}
+                  helperText={fieldErrors.baseUrl || 'OpenAI-compatible endpoint, usually ending with /v1 (a full …/chat/completions URL also works)'}
                   fullWidth
                   size="small"
                 />
@@ -292,6 +293,16 @@ export function ApiConfigSection() {
                   helperText={fieldErrors.model}
                   fullWidth
                   size="small"
+                />
+                <FormControlLabel
+                  control={
+                    <Switch
+                      checked={displayConfig.disableReasoning || false}
+                      onChange={(e) => handleFieldChange('disableReasoning', e.target.checked)}
+                    />
+                  }
+                  label="Disable thinking (sends reasoning_effort: none — only for servers that support it)"
+                  sx={{ mx: 0 }}
                 />
                 <FormControlLabel
                   control={
